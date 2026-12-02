@@ -108,7 +108,7 @@ class MTDomeComTestCase(unittest.IsolatedAsyncioTestCase):
             await self.mtdomecom_com.move_az(position=exp_position, velocity=exp_velocity)
 
             # Now reject the command. The first time it will pass because
-            # MTDomecom has not yet tracked the previous commands.
+            # MTDomeCom has not yet tracked the previous commands.
             self.mtdomecom_com.reject_small_azimuth_motions = True
             await self.mtdomecom_com.move_az(position=exp_position, velocity=exp_velocity)
             with pytest.raises(ValueError):
@@ -383,6 +383,7 @@ class MTDomeComTestCase(unittest.IsolatedAsyncioTestCase):
             while len(self.mtdomecom_com.lower_level_status) < len(telemetry_callbacks):
                 await asyncio.sleep(0.1)
             assert len(self.mtdomecom_com.lower_level_status) == len(telemetry_callbacks)
+            assert len(self.mtdomecom_com.subsystem_states) == len(mtdomecom.IN_POSITION_STATES_DICT)
 
     async def test_request_llc_status(self) -> None:
         async with self.create_mtdomecom():
@@ -664,3 +665,180 @@ class MTDomeComTestCase(unittest.IsolatedAsyncioTestCase):
                 (0.0, 0.1),
             ]:
                 assert not self.mtdomecom_com.is_moveAz_same_as_current(position=position, velocity=velocity)
+
+    async def verify_subsystem_state(
+        self,
+        llc_name: mtdomecom.LlcName,
+        expected_motion_state: MotionState,
+        expected_in_position: bool | list[bool],
+    ) -> None:
+        await self.mtdomecom_com.request_llc_status(llc_name)
+        amcs_state = self.mtdomecom_com.subsystem_states[llc_name]
+        assert amcs_state.motion_state == expected_motion_state
+        assert amcs_state.in_position == expected_in_position
+
+    async def test_az_state_machine(self) -> None:
+        async with self.create_mtdomecom():
+            self.mtdomecom_com.telemetry_callbacks = {mtdomecom.LlcName.AMCS: self.handle_llc_status}
+
+            exp_position = 329.0
+            exp_velocity = 0.0
+            await self.mtdomecom_com.move_az(position=exp_position, velocity=exp_velocity)
+            assert math.isclose(
+                self.mtdomecom_com.mock_ctrl.amcs.position_commanded,
+                math.radians(
+                    utils.angle_wrap_nonnegative(exp_position + mtdomecom.DOME_AZIMUTH_OFFSET).degree
+                ),
+            )
+            assert math.isclose(
+                self.mtdomecom_com.mock_ctrl.amcs.crawl_velocity,
+                math.radians(exp_velocity),
+            )
+
+            assert len(self.mtdomecom_com.subsystem_states) == 0
+            await self.verify_subsystem_state(mtdomecom.LlcName.AMCS, MotionState.DEFLATING, False)
+
+            for expected_motion_state in [
+                MotionState.DEFLATED,
+                MotionState.STARTING_MOTOR_COOLING,
+                MotionState.MOTOR_COOLING_ON,
+                MotionState.ENABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_ON,
+                MotionState.GO_NORMAL,
+                MotionState.DISENGAGING_BRAKES,
+                MotionState.BRAKES_DISENGAGED,
+            ]:
+                await self.verify_subsystem_state(mtdomecom.LlcName.AMCS, expected_motion_state, False)
+
+            await self.verify_subsystem_state(mtdomecom.LlcName.AMCS, MotionState.MOVING, False)
+
+            await self.mtdomecom_com.stop_az(engage_brakes=True)
+
+            for expected_motion_state in [
+                MotionState.STOPPED,
+                MotionState.ENGAGING_BRAKES,
+                MotionState.BRAKES_ENGAGED,
+                MotionState.GO_STATIONARY,
+                MotionState.DISABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_OFF,
+                MotionState.STOPPING_MOTOR_COOLING,
+                MotionState.MOTOR_COOLING_OFF,
+                MotionState.STOPPED_BRAKED,
+            ]:
+                await self.verify_subsystem_state(mtdomecom.LlcName.AMCS, expected_motion_state, True)
+
+    async def test_el_state_machine(self) -> None:
+        async with self.create_mtdomecom():
+            self.mtdomecom_com.telemetry_callbacks = {mtdomecom.LlcName.LWSCS: self.handle_llc_status}
+            await self.mtdomecom_com.move_el(position=20.0)
+
+            for expected_motion_state in [
+                MotionState.ENABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_ON,
+                MotionState.GO_NORMAL,
+                MotionState.DISENGAGING_BRAKES,
+                MotionState.BRAKES_DISENGAGED,
+                MotionState.MOVING,
+            ]:
+                await self.verify_subsystem_state(mtdomecom.LlcName.LWSCS, expected_motion_state, False)
+
+            await self.mtdomecom_com.stop_el(engage_brakes=True)
+
+            await self.verify_subsystem_state(mtdomecom.LlcName.LWSCS, MotionState.STOPPING, False)
+
+            for expected_motion_state in [
+                MotionState.STOPPED,
+                MotionState.ENGAGING_BRAKES,
+                MotionState.BRAKES_ENGAGED,
+                MotionState.GO_STATIONARY,
+                MotionState.DISABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_OFF,
+                MotionState.STOPPED_BRAKED,
+            ]:
+                await self.verify_subsystem_state(mtdomecom.LlcName.LWSCS, expected_motion_state, True)
+
+    async def test_louvers_state_machine(self) -> None:
+        async with self.create_mtdomecom():
+            self.mtdomecom_com.telemetry_callbacks = {mtdomecom.LlcName.LCS: self.handle_llc_status}
+            await self.mtdomecom_com.set_louvers([100.0] * mtdomecom.LCS_NUM_LOUVERS)
+
+            for expected_motion_state in [
+                MotionState.ENABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_ON,
+                MotionState.GO_NORMAL,
+                MotionState.DISENGAGING_BRAKES,
+                MotionState.BRAKES_DISENGAGED,
+                MotionState.MOVING,
+            ]:
+                await self.verify_subsystem_state(
+                    mtdomecom.LlcName.LCS,
+                    [expected_motion_state] * mtdomecom.LCS_NUM_LOUVERS,
+                    [False] * mtdomecom.LCS_NUM_LOUVERS,
+                )
+
+            await self.mtdomecom_com.stop_louvers(engage_brakes=True)
+
+            await self.verify_subsystem_state(
+                mtdomecom.LlcName.LCS,
+                [MotionState.STOPPING] * mtdomecom.LCS_NUM_LOUVERS,
+                [False] * mtdomecom.LCS_NUM_LOUVERS,
+            )
+
+            for expected_motion_state in [
+                MotionState.STOPPED,
+                MotionState.ENGAGING_BRAKES,
+                MotionState.BRAKES_ENGAGED,
+                MotionState.GO_STATIONARY,
+                MotionState.DISABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_OFF,
+                MotionState.STOPPED_BRAKED,
+            ]:
+                await self.verify_subsystem_state(
+                    mtdomecom.LlcName.LCS,
+                    [expected_motion_state] * mtdomecom.LCS_NUM_LOUVERS,
+                    [True] * mtdomecom.LCS_NUM_LOUVERS,
+                )
+
+    async def test_shutter_state_machine(self) -> None:
+        async with self.create_mtdomecom():
+            self.mtdomecom_com.telemetry_callbacks = {mtdomecom.LlcName.APSCS: self.handle_llc_status}
+            await self.mtdomecom_com.open_shutter()
+
+            for expected_motion_state in [
+                MotionState.LP_DISENGAGING,
+                MotionState.LP_DISENGAGED,
+                MotionState.ENABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_ON,
+                MotionState.GO_NORMAL,
+                MotionState.DISENGAGING_BRAKES,
+                MotionState.BRAKES_DISENGAGED,
+                MotionState.OPENING,
+            ]:
+                await self.verify_subsystem_state(
+                    mtdomecom.LlcName.APSCS,
+                    [expected_motion_state] * mtdomecom.APSCS_NUM_SHUTTERS,
+                    [False] * mtdomecom.APSCS_NUM_SHUTTERS,
+                )
+
+            await self.mtdomecom_com.stop_shutter(engage_brakes=True)
+
+            await self.verify_subsystem_state(
+                mtdomecom.LlcName.APSCS,
+                [MotionState.STOPPING] * mtdomecom.APSCS_NUM_SHUTTERS,
+                [False] * mtdomecom.APSCS_NUM_SHUTTERS,
+            )
+
+            for expected_motion_state in [
+                MotionState.STOPPED,
+                MotionState.ENGAGING_BRAKES,
+                MotionState.BRAKES_ENGAGED,
+                MotionState.GO_STATIONARY,
+                MotionState.DISABLING_MOTOR_POWER,
+                MotionState.MOTOR_POWER_OFF,
+                MotionState.STOPPED_BRAKED,
+            ]:
+                await self.verify_subsystem_state(
+                    mtdomecom.LlcName.APSCS,
+                    [expected_motion_state] * mtdomecom.APSCS_NUM_SHUTTERS,
+                    [True] * mtdomecom.APSCS_NUM_SHUTTERS,
+                )
