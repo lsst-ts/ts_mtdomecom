@@ -550,7 +550,7 @@ class MockControllerTestCase(tcpip.BaseOneClientServerTestCase):
             )
             await self.verify_lwscs_motion(
                 time_diff=1.0,
-                expected_status=MotionState.STOPPED,
+                expected_status=MotionState.STOPPING,
                 expected_position=math.radians(5.0),
             )
 
@@ -574,7 +574,7 @@ class MockControllerTestCase(tcpip.BaseOneClientServerTestCase):
             )
             await self.verify_lwscs_motion(
                 time_diff=1.0,
-                expected_status=MotionState.STOPPED,
+                expected_status=MotionState.STOPPING,
                 expected_position=math.radians(0),
             )
 
@@ -614,7 +614,7 @@ class MockControllerTestCase(tcpip.BaseOneClientServerTestCase):
             await self.write(command=mtdomecom.CommandName.STATUS_LWSCS, parameters={})
             self.data = await self.read()
             lwscs_status = self.data[mtdomecom.LlcName.LWSCS.value]
-            assert lwscs_status["status"]["status"] == MotionState.STOPPED.name
+            assert lwscs_status["status"]["status"] == MotionState.STOPPING.name
             assert lwscs_status["positionActual"] >= math.radians(1.7)
             assert lwscs_status["positionActual"] <= math.radians(1.9)
 

@@ -191,7 +191,7 @@ class LwscsTestCase(unittest.IsolatedAsyncioTestCase):
         expected_states = [
             ExpectedState(1.0, 3.5, velocity, MotionState.MOVING),
             ExpectedState(2.5, 8.75, velocity, MotionState.MOVING),
-            ExpectedState(3.0, 10.0, 0.0, MotionState.STOPPED),
+            ExpectedState(3.0, 10.0, 0.0, MotionState.STOPPING),
         ]
         await self.verify_lwscs(
             command="move",
@@ -221,7 +221,7 @@ class LwscsTestCase(unittest.IsolatedAsyncioTestCase):
         expected_states = [
             ExpectedState(1.0, 6.5, velocity, MotionState.MOVING),
             ExpectedState(2.5, 1.25, velocity, MotionState.MOVING),
-            ExpectedState(3.0, 0.0, 0.0, MotionState.STOPPED),
+            ExpectedState(3.0, 0.0, 0.0, MotionState.STOPPING),
         ]
         await self.verify_lwscs(
             command="move",
@@ -250,7 +250,7 @@ class LwscsTestCase(unittest.IsolatedAsyncioTestCase):
             ExpectedState(2.5, 2.5, velocity, MotionState.MOVING),
             ExpectedState(10.1, 10.1, velocity, MotionState.MOVING),
             ExpectedState(89.0, 89.0, velocity, MotionState.MOVING),
-            ExpectedState(90.0, 90.0, 0.0, MotionState.STOPPED),
+            ExpectedState(90.0, 90.0, 0.0, MotionState.STOPPING),
             ExpectedState(91.0, 90.0, 0.0, MotionState.STOPPED),
         ]
         await self.verify_lwscs(
@@ -280,7 +280,7 @@ class LwscsTestCase(unittest.IsolatedAsyncioTestCase):
         expected_states = [
             ExpectedState(1.0, 9.0, velocity, MotionState.MOVING),
             ExpectedState(2.5, 7.5, velocity, MotionState.MOVING),
-            ExpectedState(10.1, 0.0, 0.0, MotionState.STOPPED),
+            ExpectedState(10.1, 0.0, 0.0, MotionState.STOPPING),
         ]
         await self.verify_lwscs(
             command="crawl",
@@ -323,7 +323,7 @@ class LwscsTestCase(unittest.IsolatedAsyncioTestCase):
             start_tai=start_tai,
         )
         expected_states = [
-            ExpectedState(3.0, 7.0, 0.0, MotionState.STOPPED),
+            ExpectedState(3.0, 7.0, 0.0, MotionState.STOPPING),
         ]
         await self.verify_halt(
             start_tai=2.0,
@@ -395,7 +395,7 @@ class LwscsTestCase(unittest.IsolatedAsyncioTestCase):
             start_tai=start_tai,
         )
         expected_states = [
-            ExpectedState(3.0, 7.0, 0.0, mtdomecom.InternalMotionState.STATIONARY),
+            ExpectedState(3.0, 7.0, 0.0, MotionState.STOPPING),
         ]
         await self.verify_halt(
             start_tai=2.0,
