@@ -1399,6 +1399,7 @@ class MockControllerTestCase(tcpip.BaseOneClientServerTestCase):
             assert thcs_status["status"]["status"] == MotionState.DISABLED.name
 
             self.mock_ctrl.amcs.current_state = MotionState.DEFLATED.name
+            self.mock_ctrl.amcs.target_state = MotionState.MOVING.name
             await self.write(command=mtdomecom.CommandName.STATUS_AMCS, parameters={})
             await self.read()
             await self.write(command=mtdomecom.CommandName.STATUS_THCS, parameters={})
