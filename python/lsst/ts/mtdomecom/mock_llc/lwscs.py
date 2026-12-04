@@ -177,6 +177,8 @@ class LwscsStatus(BaseMockStatus):
                 self.current_state = MotionState.MOVING.name
             case MotionState.MOVING.name | MotionState.CRAWLING.name:
                 await self._handle_moving_or_crawling(current_tai)
+            case MotionState.STOPPING.name:
+                self.current_state = MotionState.STOPPED.name
             case MotionState.STOPPED.name:
                 await self._handle_stopped(current_tai)
             case MotionState.ENGAGING_BRAKES.name:
@@ -205,10 +207,10 @@ class LwscsStatus(BaseMockStatus):
             if distance < 0.0:
                 self.velocity_actual = -self.vmax
             if self.target_state == MotionState.STOPPED.name:
-                self.current_state = MotionState.STOPPED.name
+                self.current_state = MotionState.STOPPING.name
                 self.velocity_actual = 0.0
             elif self.target_state == InternalMotionState.STATIONARY.name:
-                self.current_state = InternalMotionState.STATIONARY.name
+                self.current_state = MotionState.STOPPING.name
                 self.velocity_actual = 0.0
             else:
                 self.current_state = MotionState.MOVING.name
@@ -220,11 +222,11 @@ class LwscsStatus(BaseMockStatus):
             MotionState.STOPPED.name,
             MotionState.MOVING.name,
         ]:
-            self.current_state = MotionState.STOPPED.name
+            self.current_state = MotionState.STOPPING.name
             self.position_actual = self.position_commanded
             self.velocity_actual = 0.0
         elif self.target_state == InternalMotionState.STATIONARY.name:
-            self.current_state = InternalMotionState.STATIONARY.name
+            self.current_state = MotionState.STOPPING.name
             self.position_actual = self.position_commanded
             self.velocity_actual = 0.0
         else:
@@ -234,17 +236,17 @@ class LwscsStatus(BaseMockStatus):
             self.velocity_actual = self.crawl_velocity
             if self.position_actual >= LWSCS_MAX_POSITION:
                 self.position_actual = LWSCS_MAX_POSITION
-                self.current_state = MotionState.STOPPED.name
+                self.current_state = MotionState.STOPPING.name
                 self.velocity_actual = 0.0
             elif self.position_actual <= LWSCS_MIN_POSITION:
                 self.position_actual = LWSCS_MIN_POSITION
-                self.current_state = MotionState.STOPPED.name
+                self.current_state = MotionState.STOPPING.name
                 self.velocity_actual = 0.0
             if math.isclose(self.crawl_velocity, 0.0):
                 if self.target_state == MotionState.STOPPED.name:
-                    self.current_state = MotionState.STOPPED.name
+                    self.current_state = MotionState.STOPPING.name
                 elif self.target_state == InternalMotionState.STATIONARY.name:
-                    self.current_state = InternalMotionState.STATIONARY.name
+                    self.current_state = MotionState.STOPPING.name
 
                 self.velocity_actual = 0.0
 
@@ -258,7 +260,7 @@ class LwscsStatus(BaseMockStatus):
         elif self.target_state == InternalMotionState.STATIONARY.name:
             self.current_state = MotionState.ENGAGING_BRAKES.name
         elif self.target_state == MotionState.STOPPED.name:
-            self.current_state = MotionState.STOPPED.name
+            self.current_state = MotionState.STOPPING.name
             await self._handle_moving_or_crawling(current_tai)
         else:
             await self._warn_invalid_state()

@@ -31,7 +31,7 @@ from lsst.ts.mtdomecom.constants import (
     AMCS_CURRENT_PER_MOTOR_MOVING,
     AMCS_NUM_MOTORS,
 )
-from lsst.ts.xml.enums.MTDome import MotionState
+from lsst.ts.xml.enums.MTDome import MotionState, OnOff
 
 # The maximum AZ rotation speed (deg/s)
 MAX_SPEED = 4.0
@@ -887,3 +887,13 @@ class AmcsTestCase(unittest.IsolatedAsyncioTestCase):
             expected_velocity=0.0,
             expected_motion_state=MotionState.STOPPED,
         )
+
+    async def test_inflate(self) -> None:
+        await self.prepare_amcs(0.0, 0.0, 0.0)
+        self.amcs.current_state = MotionState.PARKED.name
+        await self.verify_amcs_state(0.0, 0.0, 0.0, MotionState.PARKED)
+
+        await self.amcs.inflate(0.1, OnOff.ON)
+        await self.verify_amcs_state(0.1, 0.0, 0.0, MotionState.INFLATING)
+        await self.verify_amcs_state(0.2, 0.0, 0.0, MotionState.INFLATED)
+        await self.verify_amcs_state(0.2, 0.0, 0.0, MotionState.PARKED)

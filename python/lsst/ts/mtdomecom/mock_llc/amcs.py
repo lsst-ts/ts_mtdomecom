@@ -174,6 +174,14 @@ class AmcsStatus(BaseMockStatus):
         )
 
     async def _handle_motion(self, current_tai: float) -> None:
+        # Handle the case of the inflation/deflation command.
+        if self.current_state in [
+            MotionState.PARKED.name,
+            InternalMotionState.STATIONARY.name,
+        ] and self.start_state in [MotionState.INFLATING.name, MotionState.DEFLATING.name]:
+            self.current_state = self.start_state
+            return
+
         match self.current_state:
             case InternalMotionState.STATIONARY.name:
                 if self.target_state in [
@@ -230,11 +238,11 @@ class AmcsStatus(BaseMockStatus):
             case MotionState.STOPPING_MOTOR_COOLING.name:
                 self.current_state = MotionState.MOTOR_COOLING_OFF.name
             case MotionState.MOTOR_COOLING_OFF.name:
-                self.current_state = MotionState.INFLATING.name
+                await self._go_parked_or_stationary()
             case MotionState.INFLATING.name:
                 self.current_state = MotionState.INFLATED.name
             case MotionState.INFLATED.name:
-                await self._handle_inflated()
+                await self._go_parked_or_stationary()
 
     async def _handle_moving_or_crawling(self, current_tai: float) -> None:
         distance = get_distance(self.start_position, self.position_commanded)
@@ -295,7 +303,7 @@ class AmcsStatus(BaseMockStatus):
         else:
             await self._warn_invalid_state()
 
-    async def _handle_inflated(self) -> None:
+    async def _go_parked_or_stationary(self) -> None:
         if self.target_state == MotionState.PARKED.name:
             self.current_state = MotionState.PARKED.name
         elif self.target_state == InternalMotionState.STATIONARY.name:
@@ -514,6 +522,10 @@ class AmcsStatus(BaseMockStatus):
             The expected duration of the command [s].
         """
         self.seal_inflated = OnOff(action)
+        if self.seal_inflated == OnOff.ON:
+            self.start_state = MotionState.INFLATING.name
+        else:
+            self.start_state = MotionState.DEFLATING
         duration = 0.0
         self.end_tai = start_tai
         return duration
