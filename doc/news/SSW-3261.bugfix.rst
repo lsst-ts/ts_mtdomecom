@@ -1,1 +1,0 @@
-Made sure that the inflate command works in AmcsStatus.

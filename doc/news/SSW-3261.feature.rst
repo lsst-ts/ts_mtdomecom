@@ -1,1 +1,0 @@
-Added logic to keep track of the MotionState and InPosition of subsystems in MTDomeCom.

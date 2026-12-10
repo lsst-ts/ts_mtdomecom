@@ -8,6 +8,35 @@ Version History
 
 .. towncrier release notes start
 
+v0.9.0 (2026-12-10)
+===================
+
+New Features
+------------
+
+- Added logic to keep track of the MotionState and InPosition of subsystems in MTDomeCom. (`SSW-3261 <https://rubinobs.atlassian.net//browse/SSW-3261>`_)
+
+
+Bug Fixes
+---------
+
+- Made sure that the inflate command works in AmcsStatus. (`SSW-3261 <https://rubinobs.atlassian.net//browse/SSW-3261>`_)
+- Fixed the state machine in LcsStatus. (`SSW-3261 <https://rubinobs.atlassian.net//browse/SSW-3261>`_)
+- Fixed the state machine in LwscsStatus. (`SSW-3261 <https://rubinobs.atlassian.net//browse/SSW-3261>`_)
+
+
+Documentation
+-------------
+
+- Improved the lower level states documentation. (`SSW-3261 <https://rubinobs.atlassian.net//browse/SSW-3261>`_)
+
+
+Other Changes and Additions
+---------------------------
+
+- Removed backward compatibility with XML 28.0.1. (`SSW-2451 <https://rubinobs.atlassian.net//browse/SSW-2451>`_)
+
+
 v0.8.3 (2026-10-20)
 ===================
 
