@@ -97,6 +97,13 @@ class LcsStatus(BaseMockStatus):
             self.current_state[louver_id] = MotionState.ENGAGING_BRAKES.name
 
     async def _handle_stationary(self, current_tai: float, louver_id: int) -> None:
+        if (
+            self.current_state[louver_id] == MotionState.MOVING.name
+            and self.start_state[louver_id] == MotionState.STOPPING.name
+        ):
+            self.current_state[louver_id] = self.start_state[louver_id]
+            return
+
         match self.current_state[louver_id]:
             case InternalMotionState.STATIONARY.name:
                 if self.start_state[louver_id] in [
@@ -251,6 +258,7 @@ class LcsStatus(BaseMockStatus):
             The current time, in UNIX TAI seconds.
         """
         self.command_time_tai = current_tai
+        self.start_state[:] = MotionState.STOPPING.name
         self.target_state[:] = InternalMotionState.STATIONARY.name
 
     async def exit_fault(self, current_tai: float) -> None:
