@@ -21,7 +21,7 @@
 
 from __future__ import annotations
 
-__all__ = ["COMMANDS_REPLIED_PERIOD", "CommandTime", "MTDomeCom", "get_louvers_enabled"]
+__all__ = ["COMMANDS_REPLIED_PERIOD", "CommandTime", "MTDomeCom", "SubSystemState", "get_louvers_enabled"]
 
 import asyncio
 import logging
@@ -35,6 +35,7 @@ from types import SimpleNamespace
 import yaml
 
 from lsst.ts import tcpip, utils
+from lsst.ts.mtdomecom.constants import RAD_NUM_DOORS
 from lsst.ts.xml.enums.MTDome import (
     Louver,
     MotionState,
@@ -56,6 +57,7 @@ from .constants import (
     LWSCS_NUM_MOTORS,
 )
 from .enums import (
+    IN_POSITION_STATES_DICT,
     POSITION_TOLERANCE,
     ZERO_VELOCITY_TOLERANCE,
     CommandName,
@@ -262,6 +264,24 @@ class MoveAzCommandData:
     velocity: float = math.nan
 
 
+@dataclass
+class SubSystemState:
+    """Class representing the state of a subsystem.
+
+    The state can be used for SAL events or for the EUI.
+
+    Attributes
+    ----------
+    in_position : `bool`
+        Is the subsystem in position or not?
+    motion_state : `MotionState`
+        The MotionState as reported by the control software telemetry.
+    """
+
+    in_position: bool | list[bool]
+    motion_state: MotionState | list[MotionState]
+
+
 class MTDomeCom:
     """TCP/IP interface to the MTDome controller.
 
@@ -403,6 +423,9 @@ class MTDomeCom:
 
         # Keep track of the shutter positions in case they reset to 0.
         self.last_seen_shutter_positions: list[float] = [0.0, 0.0]
+
+        # Keep track of which subsystems are in position.
+        self.subsystem_states: dict[LlcName, SubSystemState] = {}
 
         self.log.info("MTDomeCom constructed.")
 
@@ -1447,6 +1470,29 @@ class MTDomeCom:
         """ThCS status command."""
         await self.request_llc_status(LlcName.THCS)
 
+    async def _set_subsystem_state_list(
+        self, llc_status: dict[str, typing.Any], llc_name: LlcName, num_items: int
+    ) -> None:
+        """Set the SubSystemState for LlcName.
+
+        Parameters
+        ----------
+        llc_status : `dict` [ `str`, `typing.Any` ]
+            The LLC status dict.
+        llc_name : `LlcName`
+            The subsystem to set the SubSystemState for.
+        num_items : `int`
+            The number of items in the list.
+        """
+        motion_states: list[MotionState] = []
+        in_positions: list[bool] = []
+        for index in range(num_items):
+            motion_states.append(
+                self._translate_motion_state_if_necessary(llc_status["status"]["status"][index])
+            )
+            in_positions.append(motion_states[index] in IN_POSITION_STATES_DICT[llc_name])
+        self.subsystem_states[llc_name] = SubSystemState(in_position=in_positions, motion_state=motion_states)
+
     async def request_llc_status(self, llc_name: LlcName) -> None:
         """Generic method for retrieving the status of a lower level component.
 
@@ -1483,17 +1529,36 @@ class MTDomeCom:
                 await cb(self.communication_error_report)
                 return
 
-        if llc_name == LlcName.APSCS:
-            status[llc_name] = await self._correct_shutter_positions_if_necessary(status[llc_name])
-
         pre_processed_status = await self._pre_process_status(llc_name, status[llc_name])
 
-        # The timestamp is irrelevant for capacitor banks status.
-        if llc_name == LlcName.CBCS and "timestamp" in pre_processed_status:
-            del pre_processed_status["timestamp"]
+        match llc_name:
+            case LlcName.AMCS | LlcName.CSCS | LlcName.LWSCS:
+                motion_state = self._translate_motion_state_if_necessary(
+                    pre_processed_status["status"]["status"]
+                )
+                in_position = motion_state in IN_POSITION_STATES_DICT[llc_name]
+                self.subsystem_states[llc_name] = SubSystemState(
+                    in_position=in_position, motion_state=motion_state
+                )
+            case LlcName.APSCS:
+                pre_processed_status = await self._correct_shutter_positions_if_necessary(
+                    pre_processed_status
+                )
+                await self._set_subsystem_state_list(pre_processed_status, llc_name, APSCS_NUM_SHUTTERS)
+            case LlcName.CBCS:
+                # The timestamp is irrelevant for capacitor banks status.
+                del pre_processed_status["timestamp"]
+            case LlcName.LCS:
+                await self._set_subsystem_state_list(pre_processed_status, llc_name, LCS_NUM_LOUVERS)
+            case LlcName.MONCS:
+                pre_processed_status = await self._rearrange_moncs_status_items(pre_processed_status)
+            case LlcName.RAD:
+                await self._set_subsystem_state_list(pre_processed_status, llc_name, RAD_NUM_DOORS)
+            case _:
+                self.log.debug(f"No need to pre-process the status for {llc_name.name}.")
 
-        if llc_name == LlcName.MONCS:
-            pre_processed_status = await self._rearrange_moncs_status_items(pre_processed_status)
+        if llc_name in self.subsystem_states:
+            self.log.debug(f"Subsystem {llc_name.name} now has state {self.subsystem_states[llc_name]}")
 
         # Store the status for reference.
         self.lower_level_status[llc_name] = pre_processed_status
@@ -1645,14 +1710,6 @@ class MTDomeCom:
         dict [ str, typing.Any ]
             A dictionary representing the rearranged status data.
         """
-
-        # TODO OSW-2451 Remove backward compatibility.
-        #  Note that the old telemetry is exactly the same as the ThCS
-        #  telemetry, so in that case the MonCS telemetry is ignored to avoid
-        #  duplication.
-        if "data" in status:
-            return {}
-
         interlocks = status["interlocks"]
         for llc in interlocks:
             status[f"interlocks{llc[0].upper()}{llc[1:]}"] = interlocks[llc]
