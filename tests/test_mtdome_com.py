@@ -193,8 +193,10 @@ class MTDomeComTestCase(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_set_louvers(self) -> None:
+        self.telemetry_callbacks = {mtdomecom.LlcName.LCS: self.handle_llc_status}
         async with self.create_mtdomecom():
             exp_position = [10.0, 12.0] + [-1.0] * (mtdomecom.LCS_NUM_LOUVERS - 2)
+            await self.mtdomecom_com.status_lcs()
             await self.mtdomecom_com.set_louvers(position=exp_position)
             assert self.mtdomecom_com.louvers_last_commanded_positions == exp_position
             for i in range(2):
@@ -204,6 +206,10 @@ class MTDomeComTestCase(unittest.IsolatedAsyncioTestCase):
                 )
             for i in range(mtdomecom.LCS_NUM_LOUVERS - 2):
                 assert math.isclose(self.mtdomecom_com.mock_ctrl.lcs.position_commanded[i + 2], 0.0)
+
+            await self.mtdomecom_com.status_lcs()
+            await self.mtdomecom_com.set_louvers(position=exp_position)
+            assert self.mtdomecom_com.louvers_last_commanded_positions == [-1.0] * mtdomecom.LCS_NUM_LOUVERS
 
     async def test_close_louvers(self) -> None:
         async with self.create_mtdomecom():

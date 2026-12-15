@@ -427,6 +427,10 @@ class MTDomeCom:
         # Keep track of which subsystems are in position.
         self.subsystem_states: dict[LlcName, SubSystemState] = {}
 
+        # Keep track of the last commanded positions of the louvers. This is
+        # for unit tests only.
+        self.louvers_last_commanded_positions = [-1.0] * LCS_NUM_LOUVERS
+
         self.log.info("MTDomeCom constructed.")
 
     @property
@@ -1092,9 +1096,21 @@ class MTDomeCom:
         ----------
         position: array of float
             An array of positions, in percentage with 0 meaning closed and 100
+        position: `list` [ `float` ]
+            A list of positions, in percentage with 0 meaning closed and 100
             fully open, for each louver. A position of -1 means "do not move".
         """
         self.log.debug(f"set_louvers: {position=!s}")
+
+        # Prevent setting louver positions for those that already are in that
+        # position. This is to avoid commanding the louvers too often.
+        if LlcName.LCS in self.lower_level_status:
+            lcs_commanded_positions = self.lower_level_status[LlcName.LCS]["positionCommanded"]
+            for index, pos in enumerate(position.copy()):
+                if math.isclose(pos, lcs_commanded_positions[index]):
+                    position[index] = -1
+
+        self.louvers_last_commanded_positions = position
         await self._schedule_command_if_power_management_active(
             command=CommandName.SET_LOUVERS, position=position
         )
