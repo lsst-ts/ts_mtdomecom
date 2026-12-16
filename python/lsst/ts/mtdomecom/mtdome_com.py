@@ -61,6 +61,7 @@ from .enums import (
     POSITION_TOLERANCE,
     ZERO_VELOCITY_TOLERANCE,
     CommandName,
+    InternalMotionState,
     LlcName,
     MaxValuesConfigType,
     ResponseCode,
@@ -430,6 +431,9 @@ class MTDomeCom:
         # Keep track of the last commanded positions of the louvers. This is
         # for unit tests only.
         self.louvers_last_commanded_positions = [-1.0] * LCS_NUM_LOUVERS
+
+        # Keep track of which louvers are parked.
+        self.louvers_parked = [False] * LCS_NUM_LOUVERS
 
         self.log.info("MTDomeCom constructed.")
 
@@ -1089,18 +1093,32 @@ class MTDomeCom:
             command=CommandName.CRAWL_EL, velocity=math.radians(velocity)
         )
 
-    async def set_louvers(self, position: list[float]) -> None:
-        """Set the positions of the louvers.
+    async def set_louvers(self, position: list[float], park: bool = False) -> None:
+        """Set the positions of the louvers and mark them as parked if
+        requested.
 
         Parameters
         ----------
-        position: array of float
-            An array of positions, in percentage with 0 meaning closed and 100
         position: `list` [ `float` ]
-            A list of positions, in percentage with 0 meaning closed and 100
+            List of positions, in percentage with 0 meaning closed and 100
             fully open, for each louver. A position of -1 means "do not move".
+        park : `bool`, optional
+            Mark the louvers as parked after moving them or not. Defaults to
+            False.
         """
-        self.log.debug(f"set_louvers: {position=!s}")
+        self.log.debug(f"set_louvers: {position=!s}, {park=}")
+
+        if park:
+            # Only update the louver parked info if the position indicates
+            # that the louver should move. This ensures that the rest of the
+            # louvers retain their parked state.
+            # Note that the next if statement may actually prevent the louver
+            # from moving but this way louvers can be parked without the need
+            # to move them first.
+            for index, pos in enumerate(position):
+                if pos >= -0.0:
+                    self.louvers_parked[index] = True
+            self.log.debug(f"park_louvers: new louvers parked state: {self.louvers_parked}")
 
         # Prevent setting louver positions for those that already are in that
         # position. This is to avoid commanding the louvers too often.
@@ -1114,6 +1132,22 @@ class MTDomeCom:
         await self._schedule_command_if_power_management_active(
             command=CommandName.SET_LOUVERS, position=position
         )
+
+    async def unpark_louvers(self, unpark: list[bool]) -> None:
+        """Unpark the louvers as indicated in the unpark parameter.
+
+        Parameters
+        ----------
+        unpark : `list` [ `bool` ]
+            List indicating which louvers should be unparked.
+        """
+        # Only update the louver parked info if the unpark indicates
+        # that the louver should be unparked. This ensures that the rest of
+        # the louvers retain their parked state.
+        for index, unpark_louver in enumerate(unpark):
+            if unpark_louver:
+                self.louvers_parked[index] = False
+        self.log.debug(f"unpark_louvers: new louvers parked state: {self.louvers_parked}")
 
     async def close_louvers(self) -> None:
         """Close all louvers."""
@@ -1565,6 +1599,15 @@ class MTDomeCom:
                 # The timestamp is irrelevant for capacitor banks status.
                 del pre_processed_status["timestamp"]
             case LlcName.LCS:
+                # Mark louvers as parked if necessary.
+                for index in range(LCS_NUM_LOUVERS):
+                    if (
+                        self.louvers_parked[index]
+                        and pre_processed_status["status"]["status"][index]
+                        == InternalMotionState.STATIONARY.name
+                    ):
+                        pre_processed_status["status"]["status"][index] = MotionState.PARKED.name
+
                 await self._set_subsystem_state_list(pre_processed_status, llc_name, LCS_NUM_LOUVERS)
             case LlcName.MONCS:
                 pre_processed_status = await self._rearrange_moncs_status_items(pre_processed_status)

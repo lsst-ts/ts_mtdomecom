@@ -204,12 +204,53 @@ class MTDomeComTestCase(unittest.IsolatedAsyncioTestCase):
                     self.mtdomecom_com.mock_ctrl.lcs.position_commanded[i],
                     exp_position[i],
                 )
-            for i in range(mtdomecom.LCS_NUM_LOUVERS - 2):
-                assert math.isclose(self.mtdomecom_com.mock_ctrl.lcs.position_commanded[i + 2], 0.0)
+                assert self.mtdomecom_com.louvers_parked[i] is False
+            for i in range(2, mtdomecom.LCS_NUM_LOUVERS):
+                assert math.isclose(self.mtdomecom_com.mock_ctrl.lcs.position_commanded[i], 0.0)
+                assert self.mtdomecom_com.louvers_parked[i] is False
 
             await self.mtdomecom_com.status_lcs()
             await self.mtdomecom_com.set_louvers(position=exp_position)
             assert self.mtdomecom_com.louvers_last_commanded_positions == [-1.0] * mtdomecom.LCS_NUM_LOUVERS
+
+    async def test_park_unpark_louvers(self) -> None:
+        self.telemetry_callbacks = {mtdomecom.LlcName.LCS: self.handle_llc_status}
+        async with self.create_mtdomecom():
+            # Park three louvers.
+            exp_position = [10.0, 12.0, 20.0] + [-1.0] * (mtdomecom.LCS_NUM_LOUVERS - 3)
+            await self.mtdomecom_com.status_lcs()
+            await self.mtdomecom_com.set_louvers(position=exp_position, park=True)
+            assert self.mtdomecom_com.louvers_last_commanded_positions == exp_position
+            for i in range(3):
+                assert math.isclose(
+                    self.mtdomecom_com.mock_ctrl.lcs.position_commanded[i],
+                    exp_position[i],
+                )
+                assert self.mtdomecom_com.louvers_parked[i] is True
+            for i in range(3, mtdomecom.LCS_NUM_LOUVERS):
+                assert math.isclose(self.mtdomecom_com.mock_ctrl.lcs.position_commanded[i], 0.0)
+                assert self.mtdomecom_com.louvers_parked[i] is False
+            await self.mtdomecom_com.status_lcs()
+
+            # Park two louvers and verify that the thirs remains parked.
+            exp_position = [10.0, 12.0] + [-1.0] * (mtdomecom.LCS_NUM_LOUVERS - 2)
+            await self.mtdomecom_com.status_lcs()
+            await self.mtdomecom_com.set_louvers(position=exp_position, park=True)
+            assert self.mtdomecom_com.louvers_last_commanded_positions == [-1.0] * mtdomecom.LCS_NUM_LOUVERS
+            for i in range(3):
+                assert self.mtdomecom_com.louvers_parked[i] is True
+            for i in range(3, mtdomecom.LCS_NUM_LOUVERS):
+                assert self.mtdomecom_com.louvers_parked[i] is False
+
+            # Unpark two louvers and verify that the third remains parked.
+            exp_unpark = [True, True] + [False] * (mtdomecom.LCS_NUM_LOUVERS - 2)
+            await self.mtdomecom_com.status_lcs()
+            await self.mtdomecom_com.unpark_louvers(unpark=exp_unpark)
+            for i in range(2):
+                assert self.mtdomecom_com.louvers_parked[i] is False
+            assert self.mtdomecom_com.louvers_parked[2] is True
+            for i in range(3, mtdomecom.LCS_NUM_LOUVERS):
+                assert self.mtdomecom_com.louvers_parked[i] is False
 
     async def test_close_louvers(self) -> None:
         async with self.create_mtdomecom():
@@ -691,45 +732,55 @@ class MTDomeComTestCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_louvers_state_machine(self) -> None:
         self.telemetry_callbacks = {mtdomecom.LlcName.LCS: self.handle_llc_status}
-        async with self.create_mtdomecom():
-            await self.mtdomecom_com.set_louvers(position=[100.0] * mtdomecom.LCS_NUM_LOUVERS, park=False)
 
-            for expected_motion_state in [
-                MotionState.ENABLING_MOTOR_POWER,
-                MotionState.MOTOR_POWER_ON,
-                MotionState.GO_NORMAL,
-                MotionState.DISENGAGING_BRAKES,
-                MotionState.BRAKES_DISENGAGED,
-                MotionState.MOVING,
-            ]:
-                await self.verify_subsystem_state(
-                    mtdomecom.LlcName.LCS,
-                    [expected_motion_state] * mtdomecom.LCS_NUM_LOUVERS,
-                    [False] * mtdomecom.LCS_NUM_LOUVERS,
-                )
+        for park in [False, True]:
+            with self.subTest(park=park):
+                expected_motion_states = [
+                    MotionState.STOPPED,
+                    MotionState.ENGAGING_BRAKES,
+                    MotionState.BRAKES_ENGAGED,
+                    MotionState.GO_STATIONARY,
+                    MotionState.DISABLING_MOTOR_POWER,
+                    MotionState.MOTOR_POWER_OFF,
+                    MotionState.STOPPED_BRAKED,
+                ]
+                if park:
+                    expected_motion_states.remove(MotionState.STOPPED_BRAKED)
+                    expected_motion_states.append(MotionState.PARKED)
 
-            await self.mtdomecom_com.stop_louvers(engage_brakes=True)
+                async with self.create_mtdomecom():
+                    await self.mtdomecom_com.set_louvers(
+                        position=[100.0] * mtdomecom.LCS_NUM_LOUVERS, park=park
+                    )
 
-            await self.verify_subsystem_state(
-                mtdomecom.LlcName.LCS,
-                [MotionState.STOPPING] * mtdomecom.LCS_NUM_LOUVERS,
-                [False] * mtdomecom.LCS_NUM_LOUVERS,
-            )
+                    for expected_motion_state in [
+                        MotionState.ENABLING_MOTOR_POWER,
+                        MotionState.MOTOR_POWER_ON,
+                        MotionState.GO_NORMAL,
+                        MotionState.DISENGAGING_BRAKES,
+                        MotionState.BRAKES_DISENGAGED,
+                        MotionState.MOVING,
+                    ]:
+                        await self.verify_subsystem_state(
+                            mtdomecom.LlcName.LCS,
+                            [expected_motion_state] * mtdomecom.LCS_NUM_LOUVERS,
+                            [False] * mtdomecom.LCS_NUM_LOUVERS,
+                        )
 
-            for expected_motion_state in [
-                MotionState.STOPPED,
-                MotionState.ENGAGING_BRAKES,
-                MotionState.BRAKES_ENGAGED,
-                MotionState.GO_STATIONARY,
-                MotionState.DISABLING_MOTOR_POWER,
-                MotionState.MOTOR_POWER_OFF,
-                MotionState.STOPPED_BRAKED,
-            ]:
-                await self.verify_subsystem_state(
-                    mtdomecom.LlcName.LCS,
-                    [expected_motion_state] * mtdomecom.LCS_NUM_LOUVERS,
-                    [True] * mtdomecom.LCS_NUM_LOUVERS,
-                )
+                    await self.mtdomecom_com.stop_louvers(engage_brakes=True)
+
+                    await self.verify_subsystem_state(
+                        mtdomecom.LlcName.LCS,
+                        [MotionState.STOPPING] * mtdomecom.LCS_NUM_LOUVERS,
+                        [False] * mtdomecom.LCS_NUM_LOUVERS,
+                    )
+
+                    for expected_motion_state in expected_motion_states:
+                        await self.verify_subsystem_state(
+                            mtdomecom.LlcName.LCS,
+                            [expected_motion_state] * mtdomecom.LCS_NUM_LOUVERS,
+                            [True] * mtdomecom.LCS_NUM_LOUVERS,
+                        )
 
     async def test_shutter_state_machine(self) -> None:
         self.telemetry_callbacks = {mtdomecom.LlcName.APSCS: self.handle_llc_status}

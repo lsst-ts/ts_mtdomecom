@@ -97,6 +97,7 @@ class CommandName(enum.StrEnum):
     MOVE_EL = "moveEl"
     OPEN_SHUTTER = "openShutter"
     PARK = "park"
+    PARK_LOUVERS = "parkLouvers"
     RESET_DRIVES_AZ = "resetDrivesAz"
     RESET_DRIVES_EL = "resetDrivesEl"
     RESET_DRIVES_LOUVERS = "resetDrivesLouvers"
@@ -133,6 +134,7 @@ class CommandName(enum.StrEnum):
     STOP_EL = "stopEl"
     STOP_LOUVERS = "stopLouvers"
     STOP_SHUTTER = "stopShutter"
+    UNPARK_LOUVERS = "unparkLouvers"
 
 
 class LlcName(enum.StrEnum):
@@ -440,6 +442,7 @@ IN_POSITION_STATES_DICT = {
     LlcName.LCS: [
         MotionState.STOPPED,
         MotionState.STOPPED_BRAKED,
+        MotionState.PARKED,
         MotionState.CLOSED,
         MotionState.OPEN,
         MotionState.DISABLED,
