@@ -8,6 +8,28 @@ Version History
 
 .. towncrier release notes start
 
+v0.10.0 (2026-12-18)
+====================
+
+New Features
+------------
+
+- Prevented repeating currently commanded louver positions. (`SSW-3314 <https://rubinobs.atlassian.net//browse/SSW-3314>`_)
+- Added support for parking and unparking the louvers. (`SSW-3314 <https://rubinobs.atlassian.net//browse/SSW-3314>`_)
+
+
+Performance Enhancement
+-----------------------
+
+- Improved handling of the MTDomeCom constructor parameters in the MTDomeCom unit test. (`SSW-3314 <https://rubinobs.atlassian.net//browse/SSW-3314>`_)
+
+
+Other Changes and Additions
+---------------------------
+
+- Added pytest asyncio_default_fixture_loop_scope to pyproject.toml. (`SSW-3314 <https://rubinobs.atlassian.net//browse/SSW-3314>`_)
+
+
 v0.9.0 (2026-12-10)
 ===================
 
