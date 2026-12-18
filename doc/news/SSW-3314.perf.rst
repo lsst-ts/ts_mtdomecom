@@ -1,1 +1,0 @@
-Improved handling of the MTDomeCom constructor parameters in the MTDomeCom unit test.
