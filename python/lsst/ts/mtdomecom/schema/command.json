@@ -17,6 +17,7 @@
         "crawlEl",
         "setLouvers",
         "closeLouvers",
+        "unparkLouvers",
         "stopLouvers",
         "openShutter",
         "closeShutter",
@@ -270,6 +271,35 @@
         "properties": {
           "parameters": {
             "type": "object",
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "unparkLouvers"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "unpark": {
+                "type": "array",
+                "minItems": 34,
+                "maxItems": 34,
+                "items": [
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
             "additionalProperties": false
           }
         }
